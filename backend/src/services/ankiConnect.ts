@@ -69,7 +69,7 @@ export class AnkiConnectService {
         throw new Error(`AnkiConnect HTTP error: ${response.status}`);
       }
 
-      const data: AnkiConnectResponse<T> = await response.json();
+      const data = await response.json() as AnkiConnectResponse<T>;
 
       if (data.error) {
         throw new Error(`AnkiConnect error: ${data.error}`);

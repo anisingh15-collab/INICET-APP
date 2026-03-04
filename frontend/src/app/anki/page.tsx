@@ -11,16 +11,22 @@ import toast from 'react-hot-toast';
 import clsx from 'clsx';
 import AnkiConnectStatus from '@/components/anki/AnkiConnectStatus';
 import PushToAnkiModal from '@/components/anki/PushToAnkiModal';
+import type { AnkiExport } from '@inicet/shared/types';
 
-interface AnkiExport {
-  id: string;
-  topicId: string;
-  topicName: string;
-  cardCount: number;
-  isValid: boolean;
-  sourceType: string;
-  createdAt: { _seconds: number };
-  downloadCount: number;
+function formatExportDate(value: unknown): string {
+  if (value instanceof Date) {
+    return value.toLocaleDateString();
+  }
+
+  if (typeof value === 'string' || typeof value === 'number') {
+    return new Date(value).toLocaleDateString();
+  }
+
+  if (value && typeof value === 'object' && '_seconds' in value) {
+    return new Date((value as { _seconds: number })._seconds * 1000).toLocaleDateString();
+  }
+
+  return 'Unknown date';
 }
 
 export default function AnkiPage() {
@@ -278,7 +284,7 @@ export default function AnkiPage() {
                         <span>{exp.cardCount} cards</span>
                         <span className="badge-neutral text-xs">{exp.sourceType}</span>
                         <span>
-                          {new Date(exp.createdAt._seconds * 1000).toLocaleDateString()}
+                          {formatExportDate(exp.createdAt)}
                         </span>
                       </div>
                     </div>

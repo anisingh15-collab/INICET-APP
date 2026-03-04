@@ -181,13 +181,11 @@ function validateSchema(card: ParsedCard): ValidationError[] {
  */
 function validateTypeTag(card: ParsedCard): ValidationError[] {
   const errors: ValidationError[] = [];
-  
-  const hasTypeTag = card.parsedTags.some(tag => 
-    REQUIRED_TYPE_TAGS.some(required => tag.startsWith(required.split('::')[0] + '::'))
-  );
 
   const hasTypeCloze = card.parsedTags.includes('Type::Cloze');
   const hasTypeQA = card.parsedTags.includes('Type::QA');
+  const frontHasCloze = new RegExp(CLOZE_REGEX.source, 'g').test(card.front);
+  const backHasCloze = new RegExp(CLOZE_REGEX.source, 'g').test(card.back);
 
   if (!hasTypeCloze && !hasTypeQA) {
     errors.push({
@@ -198,12 +196,22 @@ function validateTypeTag(card: ParsedCard): ValidationError[] {
     });
   }
 
-  // If card has clozes, it must have Type::Cloze
-  if (card.clozes.length > 0 && !hasTypeCloze) {
+  // Front-field clozes require a cloze card type.
+  if (frontHasCloze && !hasTypeCloze) {
     errors.push({
       line: card.lineNumber,
       field: 'tags',
       error: 'Card contains cloze deletions but missing Type::Cloze tag',
+      severity: 'error',
+    });
+  }
+
+  // QA cards are valid when the answer is clozed in the back field only.
+  if (backHasCloze && !frontHasCloze && !hasTypeCloze && !hasTypeQA) {
+    errors.push({
+      line: card.lineNumber,
+      field: 'tags',
+      error: 'Back-cloze cards must include Type::QA or Type::Cloze',
       severity: 'error',
     });
   }

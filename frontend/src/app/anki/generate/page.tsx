@@ -26,6 +26,7 @@ import {
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
+import type { AnkiSourceType } from '@inicet/shared/types';
 
 interface GeneratedCard {
   id: string;
@@ -48,7 +49,7 @@ const SOURCE_TYPES = [
   { id: 'marrow', value: 'notes', label: 'Marrow QBank', desc: 'From question explanations' },
   { id: 'mistake-list', value: 'mistake-list', label: 'Mistake List', desc: 'From wrong/guessed Qs' },
   { id: 'manual', value: 'manual', label: 'Custom Text', desc: 'Any study content' },
-];
+] as const satisfies Array<{ id: string; value: AnkiSourceType; label: string; desc: string }>;
 
 export default function AnkiGeneratePage() {
   const { user, loading } = useAuth();
@@ -173,7 +174,7 @@ export default function AnkiGeneratePage() {
 
     // Get the actual sourceType value from the selected ID
     const selectedSource = SOURCE_TYPES.find(s => s.id === sourceTypeId);
-    const sourceType = selectedSource?.value || 'notes';
+    const sourceType: AnkiSourceType = selectedSource?.value || 'notes';
 
     try {
       const res = await apiClient.generateAnki({

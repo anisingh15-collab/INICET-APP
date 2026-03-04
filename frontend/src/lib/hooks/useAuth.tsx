@@ -1,6 +1,14 @@
 'use client';
 
-import { useState, useEffect, createContext, useContext, ReactNode, useCallback, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  createContext,
+  useContext,
+  ReactNode,
+  useCallback,
+  useRef,
+} from 'react';
 import { setTokenGetter } from '../api';
 
 interface User {
@@ -14,6 +22,7 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   error: string | null;
+  isDemoMode: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -21,6 +30,13 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const demoUser: User = {
+  uid: 'demo-user',
+  email: 'demo@inicet.app',
+  displayName: 'Demo User',
+  getIdToken: async () => '',
+};
 
 function getAuthErrorMessage(errorCode: string): string {
   switch (errorCode) {
@@ -47,32 +63,68 @@ function getAuthErrorMessage(errorCode: string): string {
   }
 }
 
-// Load Firebase from CDN script
-function loadFirebaseScript(): Promise<void> {
+function isFirebaseConfigured(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
+      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
+  );
+}
+
+function mapFirebaseUser(firebaseUser: any): User {
+  return {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email,
+    displayName: firebaseUser.displayName,
+    getIdToken: () => firebaseUser.getIdToken(),
+  };
+}
+
+function loadFirebaseScript(): Promise<any> {
   return new Promise((resolve, reject) => {
-    // Check if already loaded
-    if ((window as any).firebase) {
-      resolve();
+    if (typeof window === 'undefined') {
+      reject(new Error('Firebase can only load in the browser'));
       return;
     }
 
-    // Firebase App script
+    if ((window as any).firebase) {
+      resolve((window as any).firebase);
+      return;
+    }
+
+    const existingAppScript = document.querySelector('script[data-firebase-app="true"]');
+    const existingAuthScript = document.querySelector('script[data-firebase-auth="true"]');
+
+    if (existingAppScript && existingAuthScript && (window as any).firebase) {
+      resolve((window as any).firebase);
+      return;
+    }
+
+    const authScript = document.createElement('script');
+    authScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js';
+    authScript.async = true;
+    authScript.dataset.firebaseAuth = 'true';
+    authScript.onload = () => resolve((window as any).firebase);
+    authScript.onerror = reject;
+
     const appScript = document.createElement('script');
     appScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js';
     appScript.async = true;
-
+    appScript.dataset.firebaseApp = 'true';
     appScript.onload = () => {
-      // Firebase Auth script
-      const authScript = document.createElement('script');
-      authScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js';
-      authScript.async = true;
-      authScript.onload = () => resolve();
-      authScript.onerror = reject;
-      document.head.appendChild(authScript);
+      if (!document.querySelector('script[data-firebase-auth="true"]')) {
+        document.head.appendChild(authScript);
+      } else if ((window as any).firebase) {
+        resolve((window as any).firebase);
+      }
     };
-
     appScript.onerror = reject;
-    document.head.appendChild(appScript);
+
+    if (!existingAppScript) {
+      document.head.appendChild(appScript);
+    } else if (!existingAuthScript) {
+      document.head.appendChild(authScript);
+    }
   });
 }
 
@@ -80,8 +132,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const demoMode = !isFirebaseConfigured();
   const authRef = useRef<any>(null);
-  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -89,13 +141,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (demoMode) {
+      setTokenGetter(() => Promise.resolve(''));
+      setUser(demoUser);
+      setLoading(false);
+      return;
+    }
+
     let unsubscribe: (() => void) | undefined;
 
     loadFirebaseScript()
-      .then(() => {
-        const firebase = (window as any).firebase;
-
-        // Initialize Firebase
+      .then((firebase) => {
         if (!firebase.apps.length) {
           firebase.initializeApp({
             apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -106,20 +162,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         const auth = firebase.auth();
         authRef.current = auth;
-        setIsReady(true);
 
-        // Listen to auth state
         unsubscribe = auth.onAuthStateChanged((firebaseUser: any) => {
           if (firebaseUser) {
-            // IMPORTANT: Set token getter BEFORE setting user to ensure
-            // API calls triggered by user state change have the token ready
             setTokenGetter(() => firebaseUser.getIdToken());
-            setUser({
-              uid: firebaseUser.uid,
-              email: firebaseUser.email,
-              displayName: firebaseUser.displayName,
-              getIdToken: () => firebaseUser.getIdToken(),
-            });
+            setUser(mapFirebaseUser(firebaseUser));
           } else {
             setTokenGetter(() => Promise.resolve(''));
             setUser(null);
@@ -127,73 +174,96 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLoading(false);
         });
       })
-      .catch((err) => {
-        console.error('Failed to load Firebase:', err);
+      .catch(() => {
+        setError('Failed to initialize authentication');
         setLoading(false);
       });
 
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, []);
+  }, [demoMode]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    if (!authRef.current) throw new Error('Auth not initialized');
+    if (demoMode) {
+      setUser(demoUser);
+      return;
+    }
+
     setError(null);
     try {
-      const result = await authRef.current.signInWithEmailAndPassword(email, password);
-      // Set token getter for API calls immediately
+      const firebase = await loadFirebaseScript();
+      const auth = authRef.current || firebase.auth();
+      authRef.current = auth;
+      const result = await auth.signInWithEmailAndPassword(email, password);
       setTokenGetter(() => result.user.getIdToken());
-      setUser({
-        uid: result.user.uid,
-        email: result.user.email,
-        displayName: result.user.displayName,
-        getIdToken: () => result.user.getIdToken(),
-      });
+      setUser(mapFirebaseUser(result.user));
     } catch (err: any) {
       const message = getAuthErrorMessage(err.code);
       setError(message);
       throw new Error(message);
     }
-  }, []);
+  }, [demoMode]);
 
   const signUp = useCallback(async (email: string, password: string, displayName: string) => {
-    if (!authRef.current) throw new Error('Auth not initialized');
+    if (demoMode) {
+      setUser({
+        ...demoUser,
+        email,
+        displayName: displayName || demoUser.displayName,
+      });
+      return;
+    }
+
     setError(null);
     try {
-      const result = await authRef.current.createUserWithEmailAndPassword(email, password);
+      const firebase = await loadFirebaseScript();
+      const auth = authRef.current || firebase.auth();
+      authRef.current = auth;
+      const result = await auth.createUserWithEmailAndPassword(email, password);
       await result.user.updateProfile({ displayName });
-      // Set token getter for API calls immediately
-      setTokenGetter(() => result.user.getIdToken());
-      setUser({
-        uid: result.user.uid,
-        email: result.user.email,
-        displayName: displayName,
-        getIdToken: () => result.user.getIdToken(),
-      });
+      await result.user.reload();
+
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('User created but session not available');
+      }
+
+      setTokenGetter(() => currentUser.getIdToken());
+      setUser(mapFirebaseUser(currentUser));
     } catch (err: any) {
       const message = getAuthErrorMessage(err.code);
       setError(message);
       throw new Error(message);
     }
-  }, []);
+  }, [demoMode]);
 
   const signOut = useCallback(async () => {
-    if (!authRef.current) throw new Error('Auth not initialized');
+    if (demoMode) {
+      setUser(demoUser);
+      return;
+    }
+
     setError(null);
     try {
-      await authRef.current.signOut();
+      const firebase = await loadFirebaseScript();
+      const auth = authRef.current || firebase.auth();
+      authRef.current = auth;
+      await auth.signOut();
+      setTokenGetter(() => Promise.resolve(''));
       setUser(null);
     } catch (err: any) {
       setError('Failed to sign out');
       throw err;
     }
-  }, []);
+  }, [demoMode]);
 
   const clearError = useCallback(() => setError(null), []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, signIn, signUp, signOut, clearError }}>
+    <AuthContext.Provider
+      value={{ user, loading, error, isDemoMode: demoMode, signIn, signUp, signOut, clearError }}
+    >
       {children}
     </AuthContext.Provider>
   );

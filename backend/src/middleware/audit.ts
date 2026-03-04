@@ -11,7 +11,7 @@ interface AuditLogEntry {
   duration: number;
   ip: string | undefined;
   userAgent: string | undefined;
-  timestamp: FirebaseFirestore.Timestamp;
+  timestamp: ReturnType<typeof Timestamp.now>;
   details?: Record<string, unknown>;
 }
 

@@ -219,6 +219,14 @@ export const apiClient = {
   getTest: (id: string) => api<Test>(`/api/tests/${encodeURIComponent(id)}`),
   createTest: (data: CreateTestInput) =>
     api<Test>('/api/tests', { method: 'POST', body: data }),
+  updatePatchTask: (id: string, data: { taskIndex: number; status: 'pending' | 'done' }) =>
+    api<Test>(`/api/tests/${encodeURIComponent(id)}/patch-tasks`, { method: 'PATCH', body: data }),
+  generatePatchTasks: (id: string) =>
+    api<{ patchTasks: Array<{ topic: string; action: string; status: string }>; message: string }>(
+      `/api/tests/${encodeURIComponent(id)}/generate-patches`,
+      { method: 'POST' }
+    ),
+  deleteTest: (id: string) => api<void>(`/api/tests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Chat
   getChatSessions: () => api<Array<{ id: string; title: string }>>('/api/chat/sessions'),

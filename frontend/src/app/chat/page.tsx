@@ -21,7 +21,7 @@ import clsx from 'clsx';
 interface Message {
   role: 'user' | 'assistant';
   content: string;
-  timestamp: string;
+  timestamp: string | Date;
   action?: string;
 }
 
